@@ -107,7 +107,7 @@ All on `https://spclient.wg.spotify.com`, with `Authorization: Bearer <token>`.
 
 ### Storage
 
-All in the page's localStorage, prefixed `tty-`: `tty-song-index-v1` (id to `[bpm, key]`), `tty-song-tags-v1` (`{names: [[name, kind]], songs: {id: [tagNumber, weight 0-100, ...]}}`, top 10 tags at weight 0.45 or more), `tty-stats` (listening tally, today and this month only), `tty-console-dock`, `tty-console-history`, `tty-console-model`, `tty-look`, `tty-view`, `tty-game`, `tty-level`, `tty-side-width`. The index and tags for 6,500 songs take about 720 KB.
+All in the page's localStorage, prefixed `tty-`: `tty-song-index-v1` (id to `[bpm, key]`), `tty-song-tags-v1` (`{names: [[name, kind]], songs: {id: [tagNumber, weight 0-100, ...]}}`, top 10 tags at weight 0.45 or more), `tty-song-shape-v1` (id to `[intro s, intro bars, outro s, outro bars, lift s, energy curve, loudness dB]`, about 63 bytes a song), `tty-stats` (listening tally, today and this month only), `tty-console-dock`, `tty-console-history`, `tty-console-model`, `tty-look`, `tty-view`, `tty-game`, `tty-level`, `tty-side-width`. The index and tags for 6,500 songs take about 720 KB.
 
 ## Layout and CSS
 
@@ -135,11 +135,36 @@ The first console use reads Liked Songs and every owned playlist, four playlists
 
 Tags are Spotify's and they are imperfect. Some rap songs carry "new age".
 
+**Song shape** (`songShape(uri)`, kept in its own key so the tempo and tag caches are untouched). Built by `shapeOf` from the audio analysis that `fetchAnalysis` already fetched for the games. Everything is read off loudness, nothing else. The level of a stretch of time is the peak loudness of each segment in it, weighted by how long the segment lasts.
+
+| Field | Unit | How it is derived |
+| --- | --- | --- |
+| `intro`, `introBars` | seconds, analysis bars | Time before the song first holds its full level for four bars in a row. Full level is within 3 dB of the song's middle (median) bar. |
+| `outro`, `outroBars` | seconds, analysis bars | Time after the last four bars in a row at full level. Includes any silence at the end. |
+| `lift` | seconds, 0 for none | The bar, at least eight bars after the intro, where the eight bars from it are loudest against the four before it. Kept only when that jump is 4 dB or more. |
+| `energy` | 16 digits, 0 to 9 | The song in 16 equal slices. 9 is its loudest slice, one less for every 1.5 dB under it, 0 for 13.5 dB or more under. It is relative to the song itself. |
+| `loudness` | dB | The analysis's whole-song loudness. Use this to compare songs with each other. |
+
+Example from `now`: `intro 12 s (7 bars), outro 4 s (1 bar), biggest lift at 2:57, energy 6785678988587995, -5.6 dB`.
+
+Fetching: one song per request, about 500 KB of JSON and 400 ms each, so it trickles. The playing song and the next 12 go first, one every 1.5 seconds. Liked Songs fill in behind, one every 5 seconds: about 9 hours of Spotify being open for 6,500 songs, and about 3 GB of analysis read once (before compression; the size on the wire was not measured). Songs that are only in playlists are not fetched until they are playing or up next. A refusal backs off up to 10 minutes. A 404, or a song under 30 seconds or 16 bars, is skipped until the next session. `SHAPE_KEY` in `theme.js` holds the cache; to stop the library pass, remove the `wantShapes` line in `indexLibrary`.
+
+Where it shows: `now` prints the playing song's shape and how many songs are known. `export` writes it as `features` on each analysed song.
+
+Limits:
+
+- It is loudness only. A drum-only intro mastered as loud as the rest reads as intro 0. A song that ends on a hard stop reads as outro 0. On 25 hard dance songs, 7 read as intro 0 or 1 second.
+- `lift` is the biggest jump in level, usually the drop after the longest breakdown. It is not always the first drop, and 6 of the 25 songs had no jump of 4 dB.
+- Bars are the analysis's bars. Spotify's Mix grid has the same bar length but a different downbeat (see How transitions work), so use the seconds, and snap to the Mix grid, when placing a blend.
+- The thresholds (3 dB, four bars, 4 dB, 1.5 dB a step) were picked by reading bar profiles of 25 songs. Nobody has checked them by ear.
+
+Nothing reads the shape yet. `transition`, `set`, `pickSet` and `planBlend` are unchanged. Follow-ups: keep a blend inside B's intro and A's outro in `planBlend`; let `pickSet` follow a phase's energy with `loudness` and the curve; avoid ending a blend across B's lift; add `energy` to the persona numbers.
+
 ## Up next and mixing grades
 
 `transition(from, to)` returns `{keyFits, cost, grade}`. Clean means tempo within 6% (half and double time folded in) and a key that is the same, adjacent on the Camelot wheel, or the relative major or minor. Rough means neither. `smooth` reorders the next 30 songs (`SMOOTH_WINDOW`) by lowest total cost, keeping queued songs and playlist songs in their own groups.
 
-These grades know tempo and key only. Two songs can grade clean and still clash by genre, energy or vocals.
+These grades know tempo and key only. Two songs can grade clean and still clash by genre, energy or vocals. The song shape (intro, outro, energy) is in the index now but the grades do not read it.
 
 ## Console
 
@@ -231,6 +256,7 @@ These were tried or considered and turned down by the owner. Don't bring them ba
 - MIDI input. Web MIDI exists in Spotify's engine and reports permission state "prompt". No controller was connected.
 - Editing a mixed playlist while it plays, and whether its transitions survive.
 - `userscript/`, a browser build. Never run.
+- Song shape: whether intro, outro and lift match what a listener would call them. The numbers were checked against bar-by-bar loudness for 25 songs, not by ear. `export` with `features` filled in was not run. A full library pass (hours) was not watched to the end, so whether Spotify starts refusing partway is unknown.
 
 Ideas raised and not built: share cards, full play history, yes and no buttons on the console's offers, loudness in set building, tag corrections, typo tolerance, a phrase matcher for people with no model.
 
@@ -253,7 +279,7 @@ Design notes, not built. The `dj` command today is one model call and then code.
 It cannot hear. It works from data:
 
 - Tempo, key, genre and mood tags with weights, length, the year a song was liked, this month's play counts. All in the index today.
-- The audio analysis: sections with loudness, bars, beats. From that, an energy curve per song, intro and outro lengths, and roughly where the drop is. Available per song but not in the index yet. This is the largest gap.
+- From the audio analysis: an energy curve per song, intro and outro lengths, whole-song loudness, and the biggest lift (roughly the drop). In the index as the song shape, filled in slowly, and read off loudness only (see [Song index](#song-index)). Nothing in set building uses it yet. That is now the gap.
 - Spotify's own transition for any pair, which carries what Spotify's engine heard: whether the pair beatmatches, and where it would mix out and in.
 - Titles and artists, plus whatever the model already knows about those records. Speculative: that knowledge is good for well-known tracks and unreliable for obscure ones, and a model will not tell you which is which.
 - After the fact: what got skipped, replayed or sought through.
@@ -308,7 +334,7 @@ My opinion: several personas given the same songs and the same data will converg
 ### Suggested order (opinion)
 
 1. Persona file format and `dj as` in the console (A). One day of work, and it answers whether personas matter.
-2. Energy, intro and outro from the audio analysis into the index. Every option gets better.
+2. Energy, intro and outro from the audio analysis into the index. Built (song shape). Next: have `pickSet` and `planBlend` read it.
 3. Export and `dj load` (C). Any outside agent can now build sets with nothing else installed.
 4. A log of skips per set. The first feedback signal.
 5. The bridge (B), then the resident (E).

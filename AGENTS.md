@@ -20,7 +20,7 @@ Sections are marked with `// ---- Name ----` comments. In file order:
 1. Layout labels: tags Spotify's own boxes with `tty-*` classes every 250 ms.
 2. Shell prompt, then the three games (dino, flappy, shooter) and the beat map that drives them.
 3. Lyrics on the top border.
-4. Song index: tempo, key and genre tags for every song, fetched in batches and cached.
+4. Song index: tempo, key and genre tags for every song, fetched in batches and cached. Song shape (intro, outro, energy) from the audio analysis, one song at a time.
 5. Up next: the queue pane, the `smooth` reorder, transition grading.
 6. Console: commands, the song pool (Liked Songs plus owned playlists), sets, the DJ.
 7. Plain words: the model layer (local Ollama or a hosted provider) and the first-open setup box.

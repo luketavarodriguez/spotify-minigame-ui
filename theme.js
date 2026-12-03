@@ -1060,7 +1060,8 @@
   // Nothing here can hear the audio itself; Spotify decodes it where themes
   // can't reach.
 
-  const fetchAnalysis = async (id) => {
+  // note, when given, receives the reply's status, so a caller can tell "no analysis" from "try later".
+  const fetchAnalysis = async (id, note) => {
     try {
       const P = S.Platform;
       const res = await fetch(`https://spclient.wg.spotify.com/audio-attributes/v1/audio-analysis/${id}?format=json`, {
@@ -1070,6 +1071,7 @@
           "App-Platform": P.PlatformData?.app_platform ?? "OSX",
         },
       });
+      if (note) note.status = res.status;
       if (!res.ok) return null;
       const a = await res.json();
       const segments = (a.segments ?? []).map((s) => ({ t: s.start, loud: s.loudness_max, pitches: s.pitches }));
@@ -1077,6 +1079,8 @@
       const sorted = segments.map((s) => s.loud).sort((p, q) => p - q);
       return {
         tempo: a.track?.tempo ?? 0,
+        seconds: a.track?.duration ?? 0,
+        loudness: a.track?.loudness ?? 0,
         beats: a.beats.map((b) => ({ t: b.start, d: b.duration, confidence: b.confidence })),
         bars: (a.bars ?? []).map((b) => b.start),
         sections: (a.sections ?? []).map((sec) => ({ t: sec.start, end: sec.start + sec.duration, loud: sec.loudness })),
@@ -1502,11 +1506,140 @@
         const page = await S.Platform.LibraryAPI?.getTracks?.({ limit: 500, offset });
         const items = page?.items ?? [];
         wantSongs(items.map((item) => item.uri), false);
+        wantShapes(items.map((item) => item.uri), false);
         if (items.length < 500) break;
       }
     } catch {}
   };
   nap(20000).then(indexLibrary);
+
+  // ---- Song shape: intro, outro, lift and an energy curve, from the audio analysis ----
+  //
+  // The analysis is about half a megabyte a song, so only a few numbers are kept:
+  // [intro seconds, intro bars, outro seconds, outro bars, lift seconds (0 for none),
+  //  energy curve, loudness in dB], for example [12, 7, 4, 1, 177, "6785678988587995", -5.6].
+  // All of it is read off loudness, nothing else. The intro is the time before the
+  // song first holds its full level for four bars, and the outro is the time after it
+  // last does. Full level is within 3 dB of the song's middle bar. The lift is where
+  // the level jumps most (eight bars against the four before them), kept when the jump
+  // is 4 dB or more: usually a drop after a breakdown. The curve is the song in 16
+  // equal slices, 9 for its loudest slice and one less for every 1.5 dB under it.
+  // The playing song and up next are looked up first. Liked Songs fill in behind,
+  // one song every 5 seconds, so a big library takes hours across sessions.
+
+  const SHAPE_KEY = "tty-song-shape-v1";
+  const songShapes = new Map();
+  try {
+    for (const [id, shape] of Object.entries(JSON.parse(localStorage.getItem(SHAPE_KEY) ?? "{}"))) songShapes.set(id, shape);
+  } catch {}
+  const shapeMisses = new Set(); // Songs with no analysis, or too short to read. Asked again next session.
+  const shapeNow = new Set();
+  const shapeLater = new Set();
+  let shapeBusy = false;
+  let shapeWaiting = false;
+  let shapeDelay = 5000;
+
+  const shapeOf = (a) => {
+    const end = a.seconds || a.sections.at(-1)?.end || 0;
+    const bars = a.bars;
+    if (bars.length < 16 || end < 30) return null;
+    const segments = a.segments;
+    // The level between two times: each sound's peak, weighted by how long it lasts.
+    const level = (from, to) => {
+      let sum = 0;
+      let weight = 0;
+      for (let i = indexAt(segments, from); i < segments.length && segments[i].t < to; i += 1) {
+        const overlap = Math.min(to, segments[i + 1]?.t ?? end) - Math.max(from, segments[i].t);
+        if (overlap <= 0) continue;
+        sum += Math.max(-60, segments[i].loud) * overlap;
+        weight += overlap;
+      }
+      return weight ? sum / weight : -60;
+    };
+    const slices = Array.from({ length: 16 }, (_, i) => level((i * end) / 16, ((i + 1) * end) / 16));
+    const top = Math.max(...slices);
+    const curve = slices.map((v) => Math.max(0, Math.min(9, Math.round(9 - (top - v) / 1.5)))).join("");
+    const levels = bars.map((t, i) => level(t, bars[i + 1] ?? end));
+    const full = [...levels].sort((p, q) => p - q)[levels.length >> 1] - 3;
+    const holds = (i) => levels[i] >= full && levels[i + 1] >= full && levels[i + 2] >= full && levels[i + 3] >= full;
+    let first = 0;
+    while (first < levels.length - 4 && !holds(first)) first += 1;
+    let last = levels.length - 1;
+    while (last > 3 && !holds(last - 3)) last -= 1;
+    const mean = (from, to) => levels.slice(from, to).reduce((sum, v) => sum + v, 0) / (to - from);
+    let lift = 0;
+    let jump = 4;
+    for (let i = first + 8; i + 8 <= levels.length; i += 1) {
+      const rise = mean(i, i + 8) - mean(i - 4, i);
+      if (rise >= jump) {
+        jump = rise;
+        lift = bars[i];
+      }
+    }
+    return [Math.round(bars[first]), first, Math.round(end - (bars[last + 1] ?? end)), levels.length - 1 - last, Math.round(lift), curve, Math.round(a.loudness * 10) / 10];
+  };
+
+  const saveShapes = () => {
+    if (songShapes.size > 30000) for (const id of [...songShapes.keys()].slice(0, songShapes.size - 25000)) songShapes.delete(id);
+    try {
+      localStorage.setItem(SHAPE_KEY, JSON.stringify(Object.fromEntries(songShapes)));
+    } catch {}
+  };
+
+  // Keep the shape of an analysis that was fetched anyway, such as the playing song's for the games.
+  const keepShape = (id, analysis) => {
+    const shape = analysis && shapeOf(analysis);
+    shapeNow.delete(id);
+    shapeLater.delete(id);
+    if (!shape) {
+      shapeMisses.add(id);
+      return;
+    }
+    songShapes.set(id, shape);
+    saveShapes();
+  };
+
+  // A song's shape: { intro, introBars, outro, outroBars, lift, energy, loudness }, or nothing.
+  const songShape = (uri) => {
+    const shape = songShapes.get(trackId(uri));
+    return shape ? { intro: shape[0], introBars: shape[1], outro: shape[2], outroBars: shape[3], lift: shape[4], energy: shape[5], loudness: shape[6] } : undefined;
+  };
+
+  const pumpShapes = async () => {
+    if (shapeBusy || (!shapeNow.size && !shapeLater.size)) return;
+    shapeBusy = true;
+    const id = [...shapeNow, ...shapeLater][0];
+    const note = {};
+    const analysis = await fetchAnalysis(id, note);
+    if (analysis || note.status === 404 || note.status === 200) {
+      keepShape(id, analysis);
+      shapeDelay = 5000;
+    } else shapeDelay = Math.min(shapeDelay * 4, 600000); // Refused or offline: back off, up to 10 minutes.
+    shapeBusy = false;
+    if (shapeNow.size || shapeLater.size) shapeSoon(shapeNow.size && shapeDelay === 5000 ? 1500 : shapeDelay);
+  };
+
+  // One timer at a time, so the pace holds however often songs are asked for.
+  const shapeSoon = (ms) => {
+    if (shapeWaiting) return;
+    shapeWaiting = true;
+    nap(ms).then(() => {
+      shapeWaiting = false;
+      pumpShapes();
+    });
+  };
+
+  const wantShapes = (uris, now) => {
+    let added = false;
+    for (const uri of uris) {
+      const id = trackId(uri);
+      if (!id || songShapes.has(id) || shapeMisses.has(id)) continue;
+      const wanted = now ? shapeNow : shapeLater;
+      if (!wanted.has(id)) added = true;
+      wanted.add(id);
+    }
+    if (added && !shapeBusy) shapeSoon(now ? 1500 : shapeDelay);
+  };
 
   // ---- Up next, on the right -----------------------------------------------------
   //
@@ -1849,6 +1982,7 @@
     const current = state().item?.uri;
     const items = upcoming().slice(0, 12);
     wantSongs([current, ...items.map((item) => item.uri)], true);
+    wantShapes([current, ...items.map((item) => item.uri)], true);
     const signature = [current, ...items.map((item) => item.uid ?? item.uri)].map((name, i) => `${name}${songFacts(i ? items[i - 1].uri : current) ? "+" : ""}`).join("|");
     if (signature === queueSignature) return;
     queueSignature = signature;
@@ -2648,7 +2782,7 @@
       version: 1,
       exportId: `library-${Date.now().toString(36)}`, // A set file copies this, so a set can be traced to the library it was planned from.
       exported: new Date().toISOString(),
-      about: "One song per line. seconds: length. bpm and key (Camelot) are Spotify's. tags: Spotify's genre and mood tags, weight 0 to 100, kinds in tagKinds. released: release year. added: the year it was liked or added to a playlist. lists: numbers in playlists. features: phrases, intro, outro, energy and drops in seconds, where analysed. A set file for dj load is format spotify-mod-set, version 1, and may use any song on Spotify, not only these.",
+      about: "One song per line. seconds: length. bpm and key (Camelot) are Spotify's. tags: Spotify's genre and mood tags, weight 0 to 100, kinds in tagKinds. released: release year. added: the year it was liked or added to a playlist. lists: numbers in playlists. features, for songs analysed so far, all read off loudness: intro and outro in seconds and bars (before the song first holds its full level, and after it last does), lift (seconds, where the level jumps most, 0 for none), energy (16 equal slices, 9 the song's loudest, one less per 1.5 dB under it), loudness (dB, whole song). A set file for dj load is format spotify-mod-set, version 1, and may use any song on Spotify, not only these.",
       counts,
       tagKinds: kinds,
       playlists: lists.map((list) => ({ name: list.name, uri: list.uri, songs: list.songs.length })),
@@ -2657,7 +2791,7 @@
     return { text, counts, noun };
   };
 
-  const songFeatures = () => null; // Phrases and energy per song, once the theme has them.
+  const songFeatures = (uri) => songShape(uri) ?? null; // Intro, outro, lift and energy, for songs analysed so far.
 
   // checkSet: begin
   // What's wrong with a set file, in plain words. Problems stop a load; warnings don't
@@ -3113,7 +3247,7 @@
         ["dj audition", "play only the transitions of the set loaded last, about 40 seconds each"],
         ["export", "save your songs with their tempo, key, tags and release year as a file, to plan sets elsewhere"],
         ["save my list", "save the last list as a playlist"],
-        ["now", "this song's tempo and key"],
+        ["now", "this song's tempo, key and shape: intro, outro and energy"],
         ["clear", "empty this window. Esc closes it"],
         ["plain words", "anything else goes to a model on this computer. It picks the commands and remembers the conversation. Try: play something like this but slower"],
         ["model", "which model answers plain words"],
@@ -3134,6 +3268,11 @@
       print(facts ? `${item.name}: ${Math.round(facts[0])} BPM, key ${facts[1]}` : `${item.name}: Spotify has no tempo or key for this one`);
       const tags = tagsOf(item.uri).slice(0, 8);
       if (tags.length) print(`tagged ${tags.map((tag) => tag.name).join(", ")}`, "dim");
+      const shape = songShape(item.uri);
+      const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      const count = (bars) => `${bars} ${bars === 1 ? "bar" : "bars"}`;
+      if (shape) print(`intro ${shape.intro} s (${count(shape.introBars)}), outro ${shape.outro} s (${count(shape.outroBars)}), ${shape.lift ? `biggest lift at ${clock(shape.lift)}` : "no clear lift"}, energy ${shape.energy}, ${shape.loudness} dB`, "dim");
+      print(`shape known for ${songShapes.size} songs${shapeNow.size + shapeLater.size ? `, ${shapeNow.size + shapeLater.size} waiting` : ""}`, "dim");
     },
 
     // Your most played songs this month, from the theme's own count (it only keeps the current month).
@@ -4387,6 +4526,7 @@
       // No lyrics for this one; the level stays medium.
     }
     const analysis = await fetchAnalysis(id);
+    if (!songShapes.has(id)) keepShape(id, analysis);
     if (state().item?.uri !== uri) return; // The song changed while we waited.
     game.analysis = analysis;
     game.beatNext = -1;
