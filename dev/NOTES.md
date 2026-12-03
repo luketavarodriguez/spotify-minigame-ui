@@ -153,8 +153,8 @@ Where it shows: `now` prints the playing song's shape and how many songs are kno
 
 Limits:
 
-- It is loudness only. A drum-only intro mastered as loud as the rest reads as intro 0. A song that ends on a hard stop reads as outro 0. On 25 hard dance songs, 7 read as intro 0 or 1 second.
-- `lift` is the biggest jump in level, usually the drop after the longest breakdown. It is not always the first drop, and 6 of the 25 songs had no jump of 4 dB.
+- It is loudness only. A drum-only intro mastered as loud as the rest reads as intro 0. A song that ends on a hard stop reads as outro 0. Of the first 29 songs in the cache, 4 read as intro 0 or 1 second and 7 as outro 0.
+- `lift` is the biggest jump in level, usually the drop after the longest breakdown. It is not always the first drop, and 12 of those 29 songs had no jump of 4 dB.
 - Bars are the analysis's bars. Spotify's Mix grid has the same bar length but a different downbeat (see How transitions work), so use the seconds, and snap to the Mix grid, when placing a blend.
 - The thresholds (3 dB, four bars, 4 dB, 1.5 dB a step) were picked by reading bar profiles of 25 songs. Nobody has checked them by ear.
 
