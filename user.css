@@ -1644,8 +1644,14 @@ html.tty-spotify .tty-console-input {
 /* Narrower main view: the numbers on one row, the lists under them. */
 @media (max-width: 1400px) {
   .tty-stats {
-    grid-template-columns: repeat(3, minmax(0, auto)) 1fr;
+    grid-template-columns: auto auto minmax(0, 1fr);
     row-gap: 14px;
+  }
+
+  /* The month's note is the long one. It wraps instead of running off the pane. */
+  .tty-stats-note {
+    white-space: normal;
+    text-wrap: balance;
   }
 
   .tty-stats-list {
