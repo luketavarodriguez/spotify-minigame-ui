@@ -911,6 +911,17 @@ html:not(.tty-compact) {
   }
 }
 
+/* The lyrics preview in the side panel comes tinted from the album cover
+   (brown, purple...). In the terminal looks it is a pane like the rest. */
+html:not(.tty-spotify) [data-testid=lyrics-npv-section] {
+  --lyrics-color-active: var(--spice-text) !important;
+  --lyrics-color-passed: var(--spice-text) !important;
+  --lyrics-color-inactive: var(--spice-subtext) !important;
+  --lyrics-color-background: var(--spice-card) !important;
+  background-color: var(--spice-card) !important;
+  box-shadow: inset 0 0 0 1px var(--tty-line);
+}
+
 /* Compact view: the regular player bar, games hidden, with Spotify's own
    progress bar back in the accent color. */
 html.tty-compact {
