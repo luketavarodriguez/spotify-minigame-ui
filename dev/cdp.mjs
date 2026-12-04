@@ -87,7 +87,7 @@ try {
           spicetify: Boolean(globalThis.Spicetify),
           theme: Boolean(document.querySelector(".tty-app")),
           console: Boolean(document.querySelector(".tty-console-input")),
-          look: document.documentElement.classList.contains("tty-spotify") ? "spotify" : "terminal",
+          look: document.documentElement.classList.contains("tty-spotify") ? "spotify" : document.documentElement.classList.contains("tty-blue") ? "blue" : "terminal",
           window: document.visibilityState,
           playing: state?.item ? state.item.name + (state.isPaused ? " (paused)" : "") : "nothing",
         };

@@ -5132,6 +5132,7 @@
     "look",
     [
       ["terminal", "terminal", "term", "The terminal look everywhere"],
+      ["blue", "blue", "blue", "The terminal look in cream on deep blue"],
       ["spotify", "spotify", "spot", "Spotify's normal look; only the player bar stays terminal"],
     ],
     (value) => setLook(value),
@@ -5189,6 +5190,7 @@
   const setLook = (look) => {
     game.look = look;
     root.classList.toggle("tty-spotify", look === "spotify");
+    root.classList.toggle("tty-blue", look === "blue");
     remember(LOOK_KEY, look);
     if (sheet.complete) buildSprites(); // Recolor the games for this look.
     refreshSwitches();
@@ -5227,7 +5229,7 @@
   let savedLook = "terminal";
   let savedView = "games";
   try {
-    if (localStorage.getItem(LOOK_KEY) === "spotify") savedLook = "spotify";
+    if (["spotify", "blue"].includes(localStorage.getItem(LOOK_KEY))) savedLook = localStorage.getItem(LOOK_KEY);
     if (localStorage.getItem(VIEW_KEY) === "compact") savedView = "compact";
     const savedLevel = localStorage.getItem(LEVEL_KEY);
     if (savedLevel && LEVELS.dino[savedLevel]) game.level = savedLevel;

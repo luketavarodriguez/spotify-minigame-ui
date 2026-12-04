@@ -73,11 +73,13 @@ You can also plan a set somewhere else. `export` saves your songs with their tem
 
 (This one needs Spotify Premium, since it runs on Spotify's Mix feature.)
 
-### Two looks
+### Three looks
 
 ![Spotify's own look](images/spotify-look.jpg)
 
 If the terminal thing isn't your vibe, open ⚙ settings on the bar's top border and pick Spotify. Same layout, same games, same console, in Spotify's normal look. The same menu turns the games off.
+
+Blue is the third one: the terminal look, same font and panes, in cream on deep blue.
 
 There's also lyrics running one line at a time along the top border, listening stats on Home, and a compact view with no games for when you need to act like an adult.
 

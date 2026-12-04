@@ -9,6 +9,7 @@
    classes on <html>:
      .tty-spotify  look: stock Spotify styling everywhere; only the layout
                    and the games remain
+     .tty-blue     look: the terminal look in cream on deep blue
      .tty-compact  view: the regular player bar, games hidden
      .tty-playing  a song is playing
    ========================================================================== */
@@ -19,6 +20,7 @@
   --tty-font: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace;
   --tty-line: var(--spice-button);
   --tty-line-hot: var(--spice-button-active);
+  --tty-label: var(--tty-line); /* Text set in the border color: pane titles and the like. */
   --tty-rule: rgba(var(--spice-rgb-subtext), 0.4);
   --tty-hover: rgba(var(--spice-rgb-text), 0.07);
 }
@@ -62,6 +64,72 @@ html.tty-spotify {
   --spice-rgb-notification: 70, 135, 214;
   --spice-rgb-notification-error: 226, 33, 52;
   --spice-rgb-misc: 127, 127, 127;
+}
+
+/* ---- Blue look: the terminal look in cream on deep blue. Same font, same
+   panes. Borders are a quiet blue, labels a pale one, and cream marks what is
+   on or playing. ------------------------------------------------------------ */
+
+html.tty-blue {
+  --spice-text: #ffe6cb;
+  --spice-subtext: #b5c7f3;
+  --spice-main: #0d2f86;
+  --spice-main-elevated: #123a96;
+  --spice-highlight: #143b91;
+  --spice-highlight-elevated: #1b45a4;
+  --spice-sidebar: #0d2f86;
+  --spice-player: #0d2f86;
+  --spice-card: #12378f;
+  --spice-shadow: #061a4d;
+  --spice-selected-row: #ffe6cb;
+  --spice-button: #ffe6cb;
+  --spice-button-active: #fff3e4;
+  --spice-button-disabled: #3a63bd;
+  --spice-tab-active: #1b45a4;
+  --spice-notification: #1540b1;
+  --spice-notification-error: #ff9b8a;
+  --spice-misc: #3158ad;
+  --spice-rgb-text: 255, 230, 203;
+  --spice-rgb-subtext: 181, 199, 243;
+  --spice-rgb-main: 13, 47, 134;
+  --spice-rgb-main-elevated: 18, 58, 150;
+  --spice-rgb-highlight: 20, 59, 145;
+  --spice-rgb-highlight-elevated: 27, 69, 164;
+  --spice-rgb-sidebar: 13, 47, 134;
+  --spice-rgb-player: 13, 47, 134;
+  --spice-rgb-card: 18, 55, 143;
+  --spice-rgb-shadow: 6, 26, 77;
+  --spice-rgb-selected-row: 255, 230, 203;
+  --spice-rgb-button: 255, 230, 203;
+  --spice-rgb-button-active: 255, 243, 228;
+  --spice-rgb-button-disabled: 58, 99, 189;
+  --spice-rgb-tab-active: 27, 69, 164;
+  --spice-rgb-notification: 21, 64, 177;
+  --spice-rgb-notification-error: 255, 155, 138;
+  --spice-rgb-misc: 49, 88, 173;
+  --tty-line: #3a63bd;
+  --tty-line-hot: #ffe6cb;
+  --tty-label: #b5c7f3;
+  --tty-rule: rgba(181, 199, 243, 0.28);
+  --tty-hover: rgba(255, 230, 203, 0.08);
+}
+
+/* Artwork as a cream halftone instead of a green one. */
+html.tty-blue:not(.tty-spotify) :is(:is(#main-view), :is(#Desktop_LeftSidebar_Id), :is(#Desktop_PanelContainer_Id)) img {
+  filter: grayscale(1) sepia(0.55) contrast(1.1);
+}
+
+html.tty-blue:not(.tty-spotify) :is(:is(#main-view), :is(#Desktop_LeftSidebar_Id), :is(#Desktop_PanelContainer_Id)) :is(a, button, [role="row"], :is([data-encore-id=card])):hover img {
+  filter: none;
+}
+
+/* Home's grey header wash would sit on the blue as a dark slab. */
+html.tty-blue #main-view main > div > div:empty[style*="background-color"] {
+  background: none !important;
+}
+
+html.tty-blue :is(.tty-console-input, .tty-console-keyfield) {
+  caret-color: var(--tty-label);
 }
 
 html.tty-spotify .tty-prompt {
@@ -587,7 +655,7 @@ html:not(.tty-compact) {
     z-index: 2;
     padding: 0 4px;
     background: var(--spice-main);
-    color: var(--tty-line);
+    color: var(--tty-label);
     font-size: 11px;
     line-height: 12px;
   }
@@ -1189,7 +1257,7 @@ html.tty-console-right :is(#main-view) {
   margin-right: auto;
   padding: 0 6px;
   background: var(--spice-main);
-  color: var(--tty-line);
+  color: var(--tty-label);
 }
 
 .tty-console-button {
@@ -1210,7 +1278,7 @@ html.tty-console-right :is(#main-view) {
 }
 
 .tty-console-button:is(:hover, :focus-visible) {
-  color: var(--tty-line);
+  color: var(--tty-label);
 }
 
 /* The grip: the gap between the console and the main view. */
@@ -1363,7 +1431,7 @@ html.tty-spotify .tty-console-keyfield {
 
 .tty-console-row.is-echo {
   margin-top: 6px;
-  color: var(--tty-line);
+  color: var(--tty-label);
 }
 
 .tty-console-row.is-echo:first-child {
@@ -1376,7 +1444,7 @@ html.tty-spotify .tty-console-keyfield {
 
 .tty-console-row.is-ok,
 .tty-console-row.is-chart {
-  color: var(--tty-line);
+  color: var(--tty-label);
 }
 
 /* What the model says, set apart from command output. */
@@ -1430,7 +1498,7 @@ html.tty-spotify .tty-console-keyfield {
 }
 
 .tty-console-song.is-clean .tty-queue-mix {
-  color: var(--tty-line);
+  color: var(--tty-label);
 }
 
 .tty-console-song.is-rough .tty-queue-mix {
@@ -1456,7 +1524,7 @@ html.tty-spotify .tty-console-keyfield {
 
 .tty-console-prompt {
   flex: none;
-  color: var(--tty-line);
+  color: var(--tty-label);
   font-weight: 700;
 }
 
@@ -1565,7 +1633,7 @@ html.tty-spotify .tty-console-input {
   left: 10px;
   padding: 0 5px;
   background: var(--spice-main);
-  color: var(--tty-line);
+  color: var(--tty-label);
   font-size: 11px;
   line-height: 14px;
 }
@@ -1885,7 +1953,7 @@ html.tty-compact .tty-lyricbar {
   z-index: 2;
   padding: 0 4px;
   background: var(--spice-main);
-  color: var(--tty-line);
+  color: var(--tty-label);
   font-size: 11px;
   line-height: 12px;
 }
@@ -1942,7 +2010,7 @@ html.tty-compact .tty-lyricbar {
   font-size: 14px;
   line-height: 20px;
   vertical-align: top;
-  color: var(--tty-line);
+  color: var(--tty-label);
   opacity: 1;
 }
 
@@ -1953,7 +2021,7 @@ html.tty-compact .tty-lyricbar {
 }
 
 .tty-queue-row.is-queued .tty-queue-num {
-  color: var(--tty-line);
+  color: var(--tty-label);
   opacity: 1;
 }
 
@@ -1991,7 +2059,7 @@ html.tty-compact .tty-lyricbar {
 }
 
 .tty-queue-row.is-clean .tty-queue-mix {
-  color: var(--tty-line);
+  color: var(--tty-label);
 }
 
 .tty-queue-row.is-rough .tty-queue-mix {
@@ -2009,7 +2077,7 @@ html.tty-compact .tty-lyricbar {
   gap: 2ch;
   padding: 0 4px;
   background: var(--spice-main);
-  color: var(--tty-line);
+  color: var(--tty-label);
   font-size: 11px;
   line-height: 12px;
 }
@@ -2046,7 +2114,7 @@ html.tty-compact .tty-lyricbar {
 
 .tty-queue-smooth:is(:hover, :focus-visible),
 .tty-queue-smooth.is-note {
-  color: var(--tty-line);
+  color: var(--tty-label);
 }
 
 .tty-queue-smooth[hidden] {
