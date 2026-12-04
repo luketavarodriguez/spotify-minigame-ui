@@ -116,6 +116,10 @@ All in the page's localStorage, prefixed `tty-`: `tty-song-index-v1` (id to `[bp
 - Never animate `content` on a pseudo-element. A text spinner did that once and forced a 60 ms full-app layout 12 times a second.
 - Two looks. Terminal-skin CSS sits under `html:not(.tty-spotify)`. `html.tty-spotify` styles the theme's own pieces to match stock Spotify. `buildSprites()` re-tints the games on a look switch.
 - The console pane is appended to `.tty-app` (Spotify's root grid) in the `main-view` cell. `html.tty-console-bottom` and `html.tty-console-right` shrink `#main-view` to make room. Minimum sizes: main view 320 by 180, console 300 by 120.
+- Narrow windows (1280px and under, games view). Spotify sizes the player bar's columns 30/40/30, and the timeline (the games' ground) gets what the song buttons and the two times leave: 164px at a 1280px window, 0 at Spotify's 800px minimum. So under 1280px the side panes take a width from `placeSwitches()` (188px at 800, 339px at 1280), the middle takes the rest, the buttons scale from 32 to 48px, and the times sit under the ends of the timeline. Measured ground in the Spotify look: 202px at 800, 246 at 1000, 298 at 1280. Terminal look: 156, 223, 276. The CSS rule and `TIGHT_WIDTH` in `theme.js` must agree. Above 1280px nothing changed, so the ground drops to 150px at 1281 and grows back from there.
+- The side panes are size containers. Under 300px the up-next pane drops its title, the word "now" and the artist column. Under 250px the now-playing pane puts the artist on its own line and hides the quality tag. A size container reports no content width to its parent, so the columns around them need an explicit width.
+- Spotify's quality tag ("Lossless") is a third box beside the song name and artist. It has its own grid row. Without one it lands on the artist.
+- Checking other window sizes without touching the real window: `Emulation.setDeviceMetricsOverride` over the inspection port, then `Emulation.clearDeviceMetricsOverride`.
 - A 75 Hz monitor gives 75 frames a second. That is not a regression.
 
 ## Games

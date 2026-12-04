@@ -641,6 +641,13 @@ html:not(.tty-compact) {
     grid-area: action;
   }
 
+  /* Spotify's audio quality tag ("Lossless") is a third line in the song's
+     box. It gets the row under the artist instead of landing on top of it. */
+  :is(:is([data-testid=now-playing-widget], [data-testid=now-playing-widget-v2]) > div:nth-child(2) > div:nth-child(n + 3)) {
+    grid-area: 5 / 2 / 6 / 3;
+    align-self: start;
+  }
+
   :is([data-testid=cover-art-container]),
   :is([data-testid=cover-art-container]) > div,
   [data-testid="cover-drop-target"],
@@ -721,6 +728,118 @@ html:not(.tty-compact) {
   :is([data-testid=general-controls]) button:not([data-testid="control-button-playpause"]) svg {
     width: 24px !important;
     height: 24px !important;
+  }
+}
+
+/* Games view in a narrow window. Spotify gives the side columns 30% each,
+   which at 800px left the timeline (the games' ground) no width at all. Here
+   the side panes take a width set by theme.js, the middle takes the rest, the
+   song buttons shrink with the window, and the two times sit under the ends
+   of the timeline instead of beside it. theme.js uses the same 1280px. */
+@media (max-width: 1280px) {
+  html:not(.tty-compact) {
+    .tty-left,
+    .tty-right {
+      flex: 0 0 auto !important;
+      box-sizing: content-box !important;
+      width: var(--tty-side-width, 188px) !important;
+      min-width: 0 !important;
+    }
+
+    .tty-center {
+      flex: 1 1 0 !important;
+      width: auto !important;
+      min-width: 0 !important;
+      box-sizing: border-box;
+      padding: 0 12px !important;
+    }
+
+    :is([data-testid=now-playing-widget], [data-testid=now-playing-widget-v2]),
+    .tty-queue {
+      max-width: none;
+    }
+
+    :is([data-testid=player-controls]) {
+      column-gap: clamp(8px, 1.1vw, 14px);
+    }
+
+    :is([data-testid=general-controls] > div:first-child),
+    :is([data-testid=general-controls] > div:last-child) {
+      gap: clamp(2px, 0.8vw, 10px);
+    }
+
+    :is([data-testid=general-controls]) button:not([data-testid="control-button-playpause"]) {
+      min-width: clamp(32px, 3.75vw, 48px) !important;
+      min-height: clamp(32px, 3.75vw, 48px) !important;
+      width: clamp(32px, 3.75vw, 48px) !important;
+      padding: 0 !important;
+    }
+
+    :is([data-testid=general-controls]) button:not([data-testid="control-button-playpause"]) svg {
+      width: clamp(18px, 1.9vw, 24px) !important;
+      height: clamp(18px, 1.9vw, 24px) !important;
+    }
+
+    .tty-playback {
+      position: relative;
+    }
+
+    .tty-playback :is([data-testid="playback-position"], [data-testid="playback-duration"]) {
+      position: absolute;
+      top: 100%;
+      margin-top: 4px;
+      min-width: 0 !important;
+    }
+
+    .tty-playback [data-testid="playback-position"] {
+      left: 0;
+      text-align: left !important;
+    }
+
+    .tty-playback [data-testid="playback-duration"] {
+      right: 0;
+      text-align: right !important;
+    }
+  }
+}
+
+/* A narrow now-playing pane: the artist gets a full line under the song name
+   instead of a sliver beside the cover. */
+html:not(.tty-compact) {
+  @container (max-width: 250px) {
+    :is([data-testid=now-playing-widget], [data-testid=now-playing-widget-v2]) > div:nth-child(2) > div:not(:first-child) {
+      grid-area: 2 / 1 / 3 / -1;
+      margin-left: 4px;
+    }
+
+    [data-testid=bpm-key-metadata] {
+      grid-area: 4 / 2 / 5 / 3;
+    }
+
+    /* No room left for the quality tag here. */
+    :is([data-testid=now-playing-widget], [data-testid=now-playing-widget-v2]) > div:nth-child(2) > div:nth-child(n + 3) {
+      display: none;
+    }
+
+    :is([data-testid=cover-art-container]) {
+      grid-area: 3 / 1 / 6 / 2;
+      align-self: end;
+    }
+
+    :is([data-testid=cover-art-container]),
+    :is([data-testid=cover-art-container]) > div,
+    [data-testid="cover-drop-target"],
+    [data-testid="cover-art-button"],
+    :is([data-testid=cover-art-button]) img {
+      width: min(84px, 45cqw) !important;
+      height: min(84px, 45cqw) !important;
+    }
+
+    :is([data-testid=now-playing-widget], [data-testid=now-playing-widget-v2]) > div:last-child {
+      grid-area: 3 / 3 / 6 / 4;
+      align-self: end;
+      margin-bottom: 8px;
+    }
   }
 }
 
@@ -1928,6 +2047,32 @@ html.tty-compact .tty-lyricbar {
   display: none;
 }
 
+/* A narrow up-next pane: the border has no room for the title beside the
+   buttons, so the title and the word "now" go and the buttons keep their place. */
+.tty-queue {
+  container-type: inline-size;
+}
+
+@container (max-width: 300px) {
+  .tty-queue-now-word {
+    display: none;
+  }
+
+  .tty-queue-bar {
+    right: auto;
+    left: 8px;
+  }
+
+  .tty-queue::before {
+    content: none;
+  }
+
+  /* The song name matters more than the artist when only one fits. */
+  .tty-queue-artist {
+    display: none;
+  }
+}
+
 .tty-queue-note {
   padding-top: 64px;
   text-align: center;
@@ -2033,6 +2178,16 @@ html.tty-spotify {
     padding-top: 4px;
   }
 
+  @container (max-width: 300px) {
+    .tty-queue-bar {
+      left: 16px;
+    }
+
+    .tty-queue::before {
+      content: "\00a0";
+    }
+  }
+
   .tty-queue-bar {
     top: 14px;
     right: 16px;
@@ -2098,5 +2253,16 @@ html.tty-spotify.tty-compact {
 
   .tty-switchbar {
     top: 4px;
+  }
+}
+
+/* Terminal look, narrow window: the text buttons shrink back to the compact
+   size as the window does, which leaves the timeline about 70px more. */
+@media (max-width: 1280px) {
+  html:not(.tty-spotify):not(.tty-compact) .tty-player :is(
+    :is([data-testid=general-controls] > div:first-child) button,
+    :is([data-testid=general-controls] > div:last-child) button
+  ) span:has(> svg)::before {
+    font-size: clamp(12px, 1.17vw, 15px);
   }
 }

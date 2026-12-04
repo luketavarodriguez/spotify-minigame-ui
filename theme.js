@@ -5471,6 +5471,8 @@
   const settingsBar = el("div", "tty-switchbar tty-switchbar--settings");
   settingsBar.append(settingsWrap, showSwitch.wrap, volumeWrap);
 
+  const TIGHT_WIDTH = 1280; // Matches the narrow-window rule in user.css.
+
   const placeSwitches = () => {
     const pane = document.querySelector(":is([data-testid=now-playing-bar])");
     if (!pane) return;
@@ -5500,7 +5502,13 @@
         const cs = getComputedStyle(node);
         return node.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       };
-      const width = Math.max(200, Math.min(sideCap, ...sides.map((side) => inner(side) - 24)));
+      // A narrow window (user.css switches layout at the same width): the panes
+      // stop following Spotify's 30% columns, which starve the timeline, and
+      // scale with the window instead, from 188px at Spotify's 800px minimum.
+      const tight = window.innerWidth <= TIGHT_WIDTH;
+      const width = tight
+        ? Math.max(180, Math.min(sideCap, Math.round(188 + (window.innerWidth - 800) * 0.315)))
+        : Math.max(200, Math.min(sideCap, ...sides.map((side) => inner(side) - 24)));
       if (pane.style.getPropertyValue("--tty-side-width") !== `${width}px`) pane.style.setProperty("--tty-side-width", `${width}px`);
     }
   };
