@@ -3249,6 +3249,7 @@
         ["save my list", "save the last list as a playlist"],
         ["now", "this song's tempo, key and shape: intro, outro and energy"],
         ["clear", "empty this window. Esc closes it"],
+        ["bar", "a small window that stays on top, to drag to an edge of the screen. bar long or bar tall picks a shape. bar close closes it"],
         ["plain words", "anything else goes to a model on this computer. It picks the commands and remembers the conversation. Try: play something like this but slower"],
         ["model", "which model answers plain words"],
         ["key", "connect a free hosted model with an API key. key remove disconnects it"],
@@ -3864,6 +3865,15 @@
       const provider = savedKey();
       print(provider ? `connected to ${provider.name}. key remove disconnects it. Paste a new key in the box above to replace it` : "no key saved. Paste one in the box above", provider ? "ok" : "dim");
       showSetup(true);
+    },
+
+    bar(args) {
+      const word = args[0]?.toLowerCase();
+      if (word === "close") {
+        closeBar();
+        return;
+      }
+      openBar(["long", "tall"].includes(word) ? word : undefined).then((problem) => print(problem || "bar open. Drag it to an edge of the screen. It closes when Spotify reloads", problem ? "warn" : "ok"));
     },
 
     clear() {
@@ -5516,6 +5526,354 @@
   };
 
   window.addEventListener("resize", placeSwitches);
+
+  // ---- Bar: a small window that stays on top ---------------------------------------
+  //
+  // Spotify's window can't get narrower than 800px, which is most of a laptop
+  // screen. The bar is a second, always-on-top window (Chrome's document
+  // picture-in-picture, the same thing Spotify's miniplayer uses) that you can
+  // drag to an edge. Wider than tall, it lays out as a strip: song, controls,
+  // timeline, the next song. Taller than wide, as a column: cover, song,
+  // controls, up next and a console line. Resizing it switches between the two.
+  //
+  // What Chrome allows, measured on a 1728 by 1084 screen: 240 by 52 at the
+  // smallest, 80% of the screen's width and about 82% of its height at the
+  // largest. A page can only open one on a click or a key, can't place it,
+  // and loses it when the page reloads. Spotify's miniplayer uses the same
+  // slot, so opening one closes the other.
+
+  const BAR_KEY = "tty-bar-shape";
+  let barShape = localStorage.getItem(BAR_KEY) === "tall" ? "tall" : "long";
+  let barWin = null;
+  let barParts = null;
+  let barCommandFrom = -1; // Where the console's output stood when the bar sent its last line.
+
+  const BAR_VARS = ["--spice-text", "--spice-subtext", "--spice-main", "--spice-player", "--spice-button", "--spice-button-active", "--spice-rgb-text", "--spice-rgb-subtext", "--tty-line", "--tty-label", "--tty-rule", "--tty-hover"];
+  const BAR_CSS = `
+    @import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap");
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { font: 11px/1.3 var(--bar-font); color: var(--spice-text); background: var(--spice-player); user-select: none; }
+    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+    .bar { height: 100%; display: flex; gap: 8px; padding: 6px 8px; box-shadow: inset 0 0 0 1px var(--tty-line); }
+    .is-spotify .bar { box-shadow: none; }
+    .cover { flex: none; background: rgba(var(--spice-rgb-text), 0.08) center / cover no-repeat; }
+    .song { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+    .title, .artist, .next-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .title { font-weight: 700; }
+    .artist, .times, .label, .facts, .answer { color: var(--spice-subtext); }
+    .label { color: var(--tty-label); }
+    .controls { flex: none; display: flex; align-items: center; gap: 4px; }
+    .controls button { width: 28px; height: 28px; display: grid; place-items: center; color: var(--spice-text); }
+    .controls button:hover { color: var(--spice-button-active); }
+    .controls button.play { color: var(--spice-button); }
+    .controls svg { width: 16px; height: 16px; fill: currentColor; }
+    .timeline { min-width: 0; display: flex; align-items: center; gap: 6px; }
+    .track { position: relative; flex: 1; height: 12px; cursor: pointer; }
+    .track::before, .fill { content: ""; position: absolute; left: 0; top: 5px; height: 2px; }
+    .track::before { right: 0; background: var(--tty-rule); }
+    .fill { background: var(--spice-button); }
+    .times { flex: none; font-variant-numeric: tabular-nums; }
+    .up, .next { min-width: 0; }
+    .row { display: flex; gap: 6px; width: 100%; text-align: left; padding: 2px 0; }
+    .row:hover { background: var(--tty-hover); }
+    .num { flex: none; color: var(--tty-label); }
+    .row .title { font-weight: 400; flex: 1; }
+    .line { display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--tty-rule); padding-top: 6px; }
+    .line input { flex: 1; min-width: 0; font: inherit; color: var(--spice-text); background: transparent; border: 0; outline: none; }
+    .answer { overflow: auto; user-select: text; }
+    .answer { border-top: 1px solid var(--tty-rule); padding-top: 4px; }
+    .answer div { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .row .facts { flex: none; }
+
+    /* Long: one row. Pieces drop out as the strip gets shorter. */
+    .is-long .bar { flex-direction: row; align-items: center; }
+    .is-long .cover { height: 100%; aspect-ratio: 1; max-height: 56px; }
+    .is-long .song { flex: 0 1 260px; }
+    .is-long .timeline { flex: 1 1 200px; }
+    .is-long .next { flex: 0 1 240px; display: flex; flex-direction: column; justify-content: center; }
+    .is-long .up, .is-long .line, .is-long .answer, .is-long .facts { display: none; }
+    .is-long.is-narrow .next { display: none; }
+    .is-long.is-cramped .times, .is-long.is-cramped .cover { display: none; }
+
+    /* Tall: one column. */
+    .is-tall .bar { flex-direction: column; }
+    .is-tall .cover { width: 100%; aspect-ratio: 1; max-height: 40%; align-self: center; }
+    .is-tall .controls { justify-content: center; }
+    .is-tall .next { display: none; }
+    .is-tall .up { flex: 1 1 0; overflow: auto; }
+    .is-tall .answer { flex: 0 1 auto; max-height: 35%; }
+    .is-tall.is-short .cover { display: none; }
+  `;
+
+  // Spotify's own icons, copied from its buttons, so the bar matches the player.
+  const barIcon = (testid) => {
+    const icon = document.querySelector(`[data-testid=${testid}] svg`)?.cloneNode(true);
+    icon?.removeAttribute("class");
+    return icon ?? document.createTextNode(testid === "control-button-skip-back" ? "<" : testid === "control-button-skip-forward" ? ">" : "||");
+  };
+  const clock = (ms) => {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+  const imageUrl = (item) => {
+    const images = item?.images ?? [];
+    const uri = (images.find((image) => image.label === "standard") ?? images[0])?.url ?? "";
+    return uri.startsWith("spotify:image:") ? `https://i.scdn.co/image/${uri.slice(14)}` : uri;
+  };
+
+  const buildBar = (win) => {
+    const doc = win.document;
+    doc.title = "Spotify bar";
+    const style = doc.createElement("style");
+    style.textContent = BAR_CSS;
+    doc.head.append(style);
+    const make = (tag, className, text) => {
+      const node = doc.createElement(tag);
+      if (className) node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    };
+    const parts = { doc, play: "" };
+    const bar = make("div", "bar");
+    parts.cover = make("div", "cover");
+    const song = make("div", "song");
+    parts.title = make("div", "title");
+    parts.artist = make("div", "artist");
+    parts.facts = make("div", "facts");
+    song.append(parts.title, parts.artist, parts.facts);
+    const controls = make("div", "controls");
+    const back = make("button");
+    back.title = "Previous";
+    back.append(barIcon("control-button-skip-back"));
+    parts.playButton = make("button", "play");
+    parts.playButton.title = "Play or pause (space)";
+    const forward = make("button");
+    forward.title = "Next";
+    forward.append(barIcon("control-button-skip-forward"));
+    controls.append(back, parts.playButton, forward);
+    // Each one clicks Spotify's own button, like the switches on the border.
+    const press = (testid) => document.querySelector(`[data-testid=${testid}]`)?.click();
+    back.addEventListener("click", () => press("control-button-skip-back"));
+    forward.addEventListener("click", () => press("control-button-skip-forward"));
+    parts.playButton.addEventListener("click", () => press("control-button-playpause"));
+    const timeline = make("div", "timeline");
+    parts.at = make("span", "times");
+    parts.track = make("div", "track");
+    parts.fill = make("div", "fill");
+    parts.track.append(parts.fill);
+    parts.length = make("span", "times");
+    timeline.append(parts.at, parts.track, parts.length);
+    parts.track.addEventListener("click", (event) => {
+      const r = parts.track.getBoundingClientRect();
+      const duration = state().item?.duration?.milliseconds ?? 0;
+      if (duration) player.seekTo(Math.round(((event.clientX - r.left) / r.width) * duration));
+    });
+    const next = make("div", "next");
+    parts.nextTitle = make("div", "next-title");
+    next.append(make("span", "label", "next"), parts.nextTitle);
+    parts.up = make("div", "up");
+    parts.answer = make("div", "answer");
+    const line = make("label", "line");
+    parts.input = make("input");
+    parts.input.type = "text";
+    parts.input.spellcheck = false;
+    parts.input.placeholder = "find, mix, smooth...";
+    parts.input.setAttribute("aria-label", "Command");
+    line.append(make("span", "label", "$"), parts.input);
+    parts.input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || consoleBusy) return;
+      const text = parts.input.value;
+      parts.input.value = "";
+      barCommandFrom = consoleOut.childElementCount;
+      runCommand(text);
+    });
+    // Space plays and pauses, as in Spotify's own miniplayer, outside the command line.
+    doc.addEventListener("keydown", (event) => {
+      if (event.key !== " " || event.target === parts.input) return;
+      event.preventDefault();
+      press("control-button-playpause");
+    });
+    bar.append(parts.cover, song, controls, timeline, next, parts.up, parts.answer, line);
+    doc.body.append(bar);
+    return parts;
+  };
+
+  // The console's answer to the bar's last line, copied over. Song rows stay
+  // clickable: a click on the copy clicks the console's own row.
+  const showBarAnswer = (parts) => {
+    if (barCommandFrom < 0) {
+      parts.answer.hidden = true;
+      return;
+    }
+    const rows = [...consoleOut.children].slice(Math.min(barCommandFrom, consoleOut.childElementCount)).filter((row) => !row.classList.contains("is-echo")).slice(-30);
+    const signature = rows.map((row) => row.textContent).join("\n");
+    parts.answer.hidden = !rows.length && !consoleBusy;
+    if (parts.answer.dataset.signature === signature) return;
+    parts.answer.dataset.signature = signature;
+    parts.answer.replaceChildren(
+      ...rows.map((row) => {
+        if (row.tagName !== "BUTTON") {
+          const copy = parts.doc.createElement("div");
+          copy.textContent = row.textContent;
+          return copy;
+        }
+        // A song: number, name and artist cut to one line, tempo and key at the end.
+        const copy = parts.doc.createElement("button");
+        copy.className = "row";
+        const part = (className, text) => {
+          const node = parts.doc.createElement("span");
+          node.className = className;
+          node.textContent = text;
+          return node;
+        };
+        const text = (q) => row.querySelector(q)?.textContent.trim() ?? "";
+        const name = text(".tty-console-name");
+        const by = text(".tty-console-artist");
+        copy.title = by ? `Add to the queue: ${name} - ${by}` : `Add to the queue: ${name}`;
+        copy.append(part("num", text(".tty-console-num").padStart(2, "0")), part("title", by ? `${name} · ${by}` : name), part("facts", [text(".tty-queue-bpm"), text(".tty-queue-key")].filter(Boolean).join(" ")));
+        copy.addEventListener("click", () => row.click());
+        return copy;
+      }),
+    );
+    parts.answer.scrollTop = parts.answer.scrollHeight;
+  };
+
+  const renderBar = () => {
+    const win = barWin;
+    const parts = barParts;
+    if (!win || win.closed || !parts) return;
+    const doc = parts.doc;
+    // The look: the same colors and font as the main window.
+    const look = getComputedStyle(root);
+    for (const name of BAR_VARS) {
+      const value = look.getPropertyValue(name);
+      if (doc.documentElement.style.getPropertyValue(name) !== value) doc.documentElement.style.setProperty(name, value);
+    }
+    const font = getComputedStyle(document.body).fontFamily;
+    if (doc.documentElement.style.getPropertyValue("--bar-font") !== font) doc.documentElement.style.setProperty("--bar-font", font);
+    // The shape: whichever way the window is longer, and what fits.
+    const w = win.innerWidth;
+    const h = win.innerHeight;
+    const long = w >= h;
+    const shape = long ? "long" : "tall";
+    const classes = `is-${shape}${root.classList.contains("tty-spotify") ? " is-spotify" : ""}${long && w < 760 ? " is-narrow" : ""}${long && w < 460 ? " is-cramped" : ""}${!long && h < 420 ? " is-short" : ""}`;
+    if (doc.documentElement.className !== classes) doc.documentElement.className = classes;
+    if (shape !== barShape) {
+      barShape = shape;
+      try {
+        localStorage.setItem(BAR_KEY, shape);
+      } catch {}
+    }
+
+    const s = state();
+    const item = s.item;
+    const title = item?.name ?? "nothing playing";
+    if (parts.title.textContent !== title) parts.title.textContent = title;
+    const artists = (item?.artists ?? []).map((artist) => artist.name).join(", ");
+    if (parts.artist.textContent !== artists) parts.artist.textContent = artists;
+    parts.title.title = artists ? `${title} - ${artists}` : title;
+    const facts = songFacts(item?.uri);
+    const factText = facts ? `${Math.round(facts[0])} bpm  ${facts[1]}` : "";
+    if (parts.facts.textContent !== factText) parts.facts.textContent = factText;
+    const cover = imageUrl(item);
+    if (parts.coverUrl !== cover) {
+      parts.coverUrl = cover;
+      parts.cover.style.backgroundImage = cover ? `url("${cover}")` : "";
+    }
+    const play = s.isPaused === false ? "pause" : "play";
+    if (parts.play !== play) {
+      parts.play = play;
+      parts.playButton.replaceChildren(barIcon("control-button-playpause"));
+    }
+    const duration = item?.duration?.milliseconds ?? 0;
+    const at = Math.min(duration, position(s));
+    parts.fill.style.width = duration ? `${(at / duration) * 100}%` : "0";
+    const atText = clock(at);
+    if (parts.at.textContent !== atText) parts.at.textContent = atText;
+    const lengthText = clock(duration);
+    if (parts.length.textContent !== lengthText) parts.length.textContent = lengthText;
+
+    const items = upcoming().slice(0, 12);
+    const nextText = items[0] ? `${items[0].name ?? ""}${items[0].artists?.length ? ` · ${items[0].artists[0].name}` : ""}` : "nothing up next";
+    if (parts.nextTitle.textContent !== nextText) parts.nextTitle.textContent = nextText;
+    if (!long) {
+      const signature = items.map((next) => next.uid ?? next.uri).join("|");
+      if (parts.up.dataset.signature !== signature) {
+        parts.up.dataset.signature = signature;
+        const heading = doc.createElement("div");
+        heading.className = "label";
+        heading.textContent = "up next";
+        parts.up.replaceChildren(
+          heading,
+          ...items.map((next, i) => {
+            const row = doc.createElement("button");
+            row.className = "row";
+            row.title = `Play ${next.name ?? ""}`;
+            const num = doc.createElement("span");
+            num.className = "num";
+            num.textContent = String(i + 1).padStart(2, "0");
+            const name = doc.createElement("span");
+            name.className = "title";
+            name.textContent = next.name ?? "";
+            row.append(num, name);
+            row.addEventListener("click", () => S.Platform.PlayerAPI?.skipTo?.({ uid: next.uid, uri: next.uri }));
+            return row;
+          }),
+        );
+      }
+      showBarAnswer(parts);
+    }
+  };
+
+  // The bar keeps its own clock: the bar stays on screen while Spotify's
+  // window is hidden, and a hidden page's main loop only runs every 2 seconds.
+  const barLoop = async (win) => {
+    while (barWin === win && !win.closed) {
+      renderBar();
+      await nap(250);
+    }
+  };
+
+  const BAR_SIZE = {
+    long: () => ({ width: Math.round(screen.availWidth * 0.8), height: 56 }),
+    tall: () => ({ width: 240, height: Math.round(screen.availHeight * 0.82) }),
+  };
+
+  // Opens the bar. With a shape, at that shape's size; without one, where you left it.
+  const openBar = async (shape) => {
+    if (!("documentPictureInPicture" in window)) return "this version of Spotify can't open a bar window";
+    const size = BAR_SIZE[shape ?? barShape]();
+    let win;
+    try {
+      win = await window.documentPictureInPicture.requestWindow({ ...size, preferInitialWindowPlacement: Boolean(shape) });
+    } catch {
+      return "the bar opens on a click or a key. Press the bar button on the border, or type bar again";
+    }
+    barWin = win;
+    barParts = buildBar(win);
+    barButton.setAttribute("aria-pressed", "true");
+    win.addEventListener("pagehide", () => {
+      if (barWin !== win) return;
+      barWin = null;
+      barParts = null;
+      barButton.setAttribute("aria-pressed", "false");
+    });
+    barLoop(win);
+    return "";
+  };
+  const closeBar = () => barWin?.close();
+
+  const barButton = el("button", "tty-settings-button tty-bar-button", "bar");
+  barButton.type = "button";
+  barButton.title = "Open the bar: a small window that stays on top. Drag it to an edge";
+  barButton.setAttribute("aria-pressed", "false");
+  barButton.addEventListener("click", () => {
+    barButton.blur();
+    if (barWin && !barWin.closed) closeBar();
+    else openBar();
+  });
+  settingsBar.insertBefore(barButton, volumeWrap);
 
   // ---- Listening stats on Home -----------------------------------------------------
   //

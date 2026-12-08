@@ -83,6 +83,12 @@ Blue is the third one: the terminal look, same font and panes, in cream on deep 
 
 There's also lyrics running one line at a time along the top border, listening stats on Home, and a compact view with no games for when you need to act like an adult.
 
+### A bar for when you're on a laptop
+
+Spotify won't let its window get narrower than 800px, which is pretty much half a laptop screen. So there's a bar: a small window that stays on top of everything, and you drag it to whatever edge you want. Hit "bar" on the top border, or type `bar long` or `bar tall`.
+
+Long, it's one strip along the bottom of your screen: cover, song, controls, timeline and what's next. Tall, it's a column down the side: cover, song, controls, the next 12 songs and a console line, so you can still `find` and `smooth` from it. Drag it wider or taller and it switches between the two. It wears whichever look you picked.
+
 ## Install
 
 You need the Spotify desktop app and [Spicetify](https://spicetify.app), which is the tool that lets you mod it.
@@ -207,6 +213,7 @@ You don't need to memorize any of this (that's the point of plain words), but ev
 | `log` | The last songs played, finished or skipped. `log skips` for just the skips |
 | `genres` / `playlists` | What you've got to work with |
 | `now` | The playing song's tempo, key and tags |
+| `bar` | Open the bar. `bar long` and `bar tall` pick a shape, `bar close` closes it |
 | `key` / `model` | Connect a model, or see which one is answering |
 | `help` | All of the above, inside the console |
 
@@ -223,6 +230,7 @@ It's not a magic button. Honestly, a few things will trip you up:
 - **The model makes mistakes.** A small local model will sometimes pick the wrong command. It can only run the commands in the table above, so the worst case is the wrong songs… and `undo` fixes that.
 - **It doesn't know your favorites.** There's no play history beyond the current month and no lyrics search. Ask for "my favorite song from 2018" and it will tell you it can't know, then play something you added in 2018.
 - **A set file is only as good as whoever wrote it.** It can't hear the songs either. If it names a song by the wrong id, the console warns you but still plays whatever that id is. Cue points that don't fit the songs fall back to Spotify's own mix, and the console tells you which.
+- **The bar has limits that come from Chrome.** It can't go narrower than 240px, it only opens on a click or a key (so not by itself when Spotify starts), and you place it yourself. It closes when Spotify reloads. It also shares a slot with Spotify's own miniplayer, so opening one closes the other. No games in it yet.
 - **Songs without beat data** (podcasts, local files, a few tracks) play the games without beat sync.
 
 ## Under the hood

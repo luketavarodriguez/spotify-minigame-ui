@@ -24,7 +24,7 @@ Sections are marked with `// ---- Name ----` comments. In file order:
 5. Up next: the queue pane, the `smooth` reorder, transition grading.
 6. Console: commands, the song pool (Liked Songs plus owned playlists), sets, the DJ.
 7. Plain words: the model layer (local Ollama or a hosted provider) and the first-open setup box.
-8. Game mode switches, Spotify's controls on the border, listening stats, the main loop.
+8. Game mode switches, Spotify's controls on the border, the bar (a small always-on-top window), listening stats, the main loop.
 
 ## The loop for any change
 
